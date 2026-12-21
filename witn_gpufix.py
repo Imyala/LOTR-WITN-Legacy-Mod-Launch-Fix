@@ -2,7 +2,7 @@
 # ============================================================
 #  War in the North - Launch Fix (graphics card selection)
 #  Author:  Imyala
-#  Version: 0.3 (test build)
+#  Version: 0.3.3 (test build)
 #  Home:    https://github.com/Imyala/LOTR-WITN-Legacy-Mod-Launch-Fix
 #  Licensed under MIT. Copyright (c) 2026 Imyala.
 #  Keep this header intact in forks and redistributions.
@@ -18,6 +18,7 @@ older DirectX 12 card.  Windows 10 and Windows 11.
     python witn_gpufix.py --older-chip     testers: pick by video memory
                                            alone, so an older (feature level
                                            11) chip with more of it is used
+    python witn_gpufix.py --no-crash-log   the fix without the crash log
 
 WHAT THE GAME DOES (read from witn.exe; the same code is in the launch
 build, Patch 1 and Patch 2)
@@ -58,6 +59,16 @@ WHAT THIS CHANGES
                 its shaders are Shader Model 6.0 with no optional features -
                 but how it looks on such a chip has to be seen on one.
 
+ crash log      When witn_crashlog.py and witn_crashlog.bat are in the game
+                folder, the game is made to start the crash log itself: the
+                first time it looks for a graphics chip it also asks Windows
+                to run witn_crashlog.bat with no window.  That waits beside
+                the game and, if the game crashes, writes what went wrong to
+                launch-fix-crash-log.txt.  It ends when the game ends, and
+                nothing is added to Windows start-up.  If the two files are
+                later removed the game starts as before - the request just
+                finds nothing to run.
+
 Nothing is moved or resized in witn.exe.  The new code is written over the
 body of a function the game never calls (an unused copy of its own
 card-choosing function); three call sites are redirected to it.  A backup
@@ -73,7 +84,7 @@ __credits__ = ['Imyala']
 
 import argparse, json, os, re, shutil, struct, sys
 
-VERSION = '0.3'
+VERSION = '0.3.3'
 TITLE = 'War in the North - Launch Fix %s (test build) - by Imyala' % VERSION
 
 IID_D3D12DEVICE = bytes.fromhex('f1199818b61d574bbe541821339b85f7')
@@ -201,6 +212,37 @@ C_DONE = re.compile(re.escape(C_HEAD) + rb'\xE8(....)\x90' + re.escape(C_TAIL), 
 #   lea r9,[&device] / mov edx,C000h / lea r8,[iid] / mov rcx,rbx / call
 D_SITE = re.compile(rb'\x4C\x8D\x0D....\xBA\x00([\xC0\xB0])\x00\x00\x4C\x8D\x05....'
                     rb'\x48\x8B\xCB\xE8(....)', re.S)
+# --- E: the crash log ---------------------------------------------------
+# The choosing function calls CreateDXGIFactory2 once, the first time the
+# game looks for a graphics chip:
+#   lea rdx,[iid] / mov [r11-20h],rdi / xor ecx,ecx / mov [r11-28h],r14 /
+#   xor r14d,r14d / mov [rbp+B0h],r14 / call CreateDXGIFactory2
+E_SITE = re.compile(rb'\x48\x8D\x15....\x49\x89\x7B\xE0\x33\xC9\x4D\x89\x73\xD8\x45\x33\xF6'
+                    rb'\x4C\x89\xB5\xB0\x00\x00\x00\xE8(....)', re.S)
+# That call is pointed at a hook written over the body of a second function
+# the game never calls (its own unused crash-file writer; first 18 bytes, the
+# prologue, kept so its unwind data stays right; rbx/rsi not changed):
+#   host:  mov [rsp+10h],rbx / mov [rsp+18h],rsi / push rdi / sub rsp,200h (stock)
+#          mov [rsp+30h],rcx / mov [rsp+38h],rdx / mov [rsp+40h],r8
+#          xor ecx,ecx / xor edx,edx / lea r8,["cmd"]
+#          lea r9,["/c witn_crashlog.bat"]
+#          mov [rsp+20h],rcx / mov [rsp+28h],rcx          ; folder, SW_HIDE
+#          call [ShellExecuteA]
+#          mov rcx,[rsp+30h] / mov rdx,[rsp+38h] / mov r8,[rsp+40h]
+#          add rsp,200h / pop rdi / jmp CreateDXGIFactory2
+#          "cmd" "/c witn_crashlog.bat" "Imyala"
+HOOK = bytes.fromhex(
+    '48895c24104889742418574881ec0002000048894c243048895424384c89442440'
+    '31c931d24c8d05330000004c8d0d3000000048894c242048894c2428ff15000000'
+    '00488b4c2430488b5424384c8b4424404881c4000200005fe900000000636d6400'
+    '2f63207769746e5f63726173686c6f672e62617400496d79616c61')
+HOOK_PROLOGUE = 18
+HOOK_SHELL = 0x3F                  # the rel32 in call [ShellExecuteA]
+HOOK_JMP = 0x5B                    # the rel32 in jmp CreateDXGIFactory2
+HOST_SIZE = 0x170                  # the unused function, whole
+HOST_STOCK = re.compile(re.escape(HOOK[:HOOK_PROLOGUE] + bytes.fromhex('488bd9488d8c2410020000e8')))
+assert len(HOOK) == 126 and b'Imyala' in HOOK
+LOG_FILES = ('witn_crashlog.py', 'witn_crashlog.bat')
 # --- the 0.1 test build of this fix ----------------------------------------
 OLD_01 = re.compile(rb'\x85\xC0\x78.\xE8....\x76.\x66\x0F\x1F\x44\x00\x00'
                     rb'\x48\x8B\xB5\xA0\x00\x00\x00', re.S)
@@ -279,14 +321,15 @@ class Exe:
         return self.traw + hits[0].start(), hits[0]
 
     # ---- d3d12.dll!D3D12CreateDevice ---------------------------------------
-    def create_device_iat(self):
+    def imported(self, dll, fn, ordinal=None):
+        """address of the import slot of dll!fn, or None"""
         rva, size = self.dirs[1]
         o = self.off(rva)
         while o is not None:
             ilt, _, _, name, iat = struct.unpack_from('<IIIII', self.d, o)
             if not name:
                 break
-            if self.cstr(name).lower() == b'd3d12.dll':
+            if self.cstr(name).lower() == dll:
                 p = self.off(ilt or iat)
                 i = 0
                 while True:
@@ -294,13 +337,26 @@ class Exe:
                     if not ent:
                         break
                     if ent >> 63:
-                        if ent & 0xFFFF == 101:              # by ordinal
+                        if ordinal is not None and ent & 0xFFFF == ordinal:
                             return iat + 8 * i
-                    elif self.cstr((ent & 0x7FFFFFFF) + 2) == b'D3D12CreateDevice':
+                    elif self.cstr((ent & 0x7FFFFFFF) + 2) == fn:
                         return iat + 8 * i
                     i += 1
             o += 20
-        raise Problem('this witn.exe does not import D3D12CreateDevice')
+        return None
+
+    def create_device_iat(self):
+        r = self.imported(b'd3d12.dll', b'D3D12CreateDevice', 101)
+        if r is None:
+            raise Problem('this witn.exe does not import D3D12CreateDevice')
+        return r
+
+    def stub_for(self, rva, slot):
+        """is rva a 'jmp [slot]' - the game's jump stub for that import?"""
+        o = self.off(rva)
+        if slot is None or o is None or bytes(self.d[o:o + 2]) != b'\xFF\x25':
+            return False
+        return rva + 6 + struct.unpack_from('<i', self.d, o + 2)[0] == slot
 
     def is_create_device(self, rva):
         """is rva the game's jump stub for D3D12CreateDevice?"""
@@ -416,10 +472,44 @@ class State:
                 raise Problem('witn.exe is redirected to a routine that is not there - it was '
                               'changed by something else.  Use "Verify integrity of game '
                               'files" in Steam, then run this again')
+        # E: the crash log
+        self.log = None                 # 'on' | 'off' | None = this build has no place for it
+        self.e_off = self.factory = self.host = self.host_rva = None
+        self.shell = x.imported(b'shell32.dll', b'ShellExecuteA')
+        fslot = x.imported(b'dxgi.dll', b'CreateDXGIFactory2')
+        near = [h for h in E_SITE.finditer(t)
+                if 0 < (self.a_off - x.traw) - h.end() < 0x100]
+        if len(near) == 1 and self.shell is not None:
+            h = near[0]
+            self.e_off = x.traw + h.end() - 5
+            to = x.tva + h.end() + struct.unpack('<i', h.group(1))[0]
+            if x.stub_for(to, fslot):
+                self.factory = to
+                self.host, m = x.one(HOST_STOCK, 'the unused crash-file writer', need=False)
+                if m:
+                    self.host_rva = x.rva(self.host)
+                    self.log = 'off'
+            else:
+                o = x.off(to)
+                got = bytes(x.d[o:o + len(HOOK)]) if o is not None else b''
+                same = (len(got) == len(HOOK) and
+                        all(got[i] == HOOK[i] for i in range(len(HOOK))
+                            if not (HOOK_SHELL <= i < HOOK_SHELL + 4 or HOOK_JMP <= i < HOOK_JMP + 4)))
+                if not same:
+                    raise Problem('the card-choosing code calls something this fix did not put '
+                                  'there - witn.exe was changed by something else.  Use "Verify '
+                                  'integrity of game files" in Steam, then run this again')
+                self.host, self.host_rva = o, to
+                self.factory = to + HOOK_JMP + 4 + struct.unpack_from('<i', got, HOOK_JMP)[0]
+                if not x.stub_for(self.factory, fslot):
+                    raise Problem('the crash log hook does not lead back to CreateDXGIFactory2 - '
+                                  'use "Verify integrity of game files" in Steam, then run this again')
+                self.log = 'on'
         sites = (self.a, self.b, self.c, self.dv)
         self.applied = self.t == 'done' and all(p == 'done' for p in sites)
         self.off_ = all(p == 'stock' for p in sites)      # the game runs its own code
-        self.clean = self.off_ and self.t == 'stock'       # ... and every byte is the game's
+        self.clean = (self.off_ and self.t == 'stock'      # ... and every byte is the game's
+                      and self.log in ('off', None))
 
     def describe(self):
         if self.applied:
@@ -433,6 +523,8 @@ class State:
         else:
             s = 'partly applied - run the install again'
         print('  launch fix    : %s' % s)
+        print('  crash log     : %s' % {'on': 'attached to the game', 'off': 'not attached',
+                                        None: 'not available for this game build'}[self.log])
 
 
 def site_a_stock(st):
@@ -478,7 +570,51 @@ def apply(x, side, order):
     d[st.d_off] = 0xB0
 
 
+def log_on(x, side):
+    """point the game's CreateDXGIFactory2 call at the crash log hook"""
+    st = State(x)
+    d = x.d
+    if st.log != 'off':
+        return st.log == 'on'
+    begin = st.host_rva
+    rows = [f for f in x.functions() if f[0] == begin]
+    if len(rows) != 1 or rows[0][1] - begin != HOST_SIZE or x.referenced(begin):
+        return False
+    side.update(host_rva=begin,
+                host_orig=bytes(d[st.host + HOOK_PROLOGUE:st.host + HOST_SIZE]).hex())
+    body = bytearray(HOOK)
+    body[HOOK_SHELL:HOOK_SHELL + 4] = rel32(begin + HOOK_SHELL + 4, st.shell)
+    body[HOOK_JMP:HOOK_JMP + 4] = rel32(begin + HOOK_JMP + 4, st.factory)
+    body += b'\xCC' * (HOST_SIZE - len(body))
+    d[st.host + HOOK_PROLOGUE:st.host + HOST_SIZE] = body[HOOK_PROLOGUE:]
+    d[st.e_off + 1:st.e_off + 5] = rel32(x.rva(st.e_off) + 5, begin)
+    return True
+
+
+def log_off(x, side, bak):
+    """give the game its own CreateDXGIFactory2 call back"""
+    st = State(x)
+    d = x.d
+    if st.log != 'on':
+        return
+    d[st.e_off + 1:st.e_off + 5] = rel32(x.rva(st.e_off) + 5, st.factory)
+    body = None
+    if side.get('host_rva') == st.host_rva and side.get('host_orig'):
+        body = bytes.fromhex(side['host_orig'])
+    elif bak is not None:
+        try:
+            b = Exe(bak)
+            o = b.off(st.host_rva)
+            if b.stamp == x.stamp and HOST_STOCK.match(bytes(b.d[o:o + 64])):
+                body = bytes(b.d[o + HOOK_PROLOGUE:o + HOST_SIZE])
+        except (Problem, TypeError, struct.error):
+            body = None
+    if body is not None and len(body) == HOST_SIZE - HOOK_PROLOGUE:
+        d[st.host + HOOK_PROLOGUE:st.host + HOST_SIZE] = body
+
+
 def revert(x, side, bak):
+    log_off(x, side, bak)
     st = State(x)
     d = x.d
     if st.a == 'done':
@@ -514,6 +650,8 @@ def main():
     ap.add_argument('--exe', default=None, help='witn.exe to work on (default: next to this file)')
     ap.add_argument('--check', action='store_true', help='report only')
     ap.add_argument('--revert', action='store_true', help='put the original bytes back')
+    ap.add_argument('--no-crash-log', action='store_true',
+                    help='do not make the game start the crash log')
     ap.add_argument('--older-chip', action='store_true',
                     help='pick by video memory alone: a feature-level-11 chip with more of it is used')
     a = ap.parse_args()
@@ -545,11 +683,22 @@ def main():
         st.describe()
         if a.check:
             return 0
+        bak = open(bakfile, 'rb').read() if os.path.isfile(bakfile) else None
+        folder = os.path.dirname(os.path.abspath(exe))
+        want_log = (not a.revert and not a.no_crash_log and
+                    all(os.path.isfile(os.path.join(folder, f)) for f in LOG_FILES))
         if a.revert:
-            bak = open(bakfile, 'rb').read() if os.path.isfile(bakfile) else None
             revert(x, side, bak)
         else:
             apply(x, side, 1 if a.older_chip else 2)
+            if want_log:
+                want_log = log_on(x, side)
+            else:
+                log_off(x, side, bak)
+        try:                                   # the 0.3.2 crash log waited in the background
+            os.remove(os.path.join(folder, 'launch-fix-crash-log.on'))
+        except OSError:
+            pass
         if bytes(x.d) == before:
             print()
             print('  Nothing to do.')
@@ -557,7 +706,8 @@ def main():
         if len(x.d) != len(before):
             raise Problem('internal error: the file changed size')
         after = State(Exe(bytes(x.d)))             # read the result back before writing
-        if (a.revert and not after.off_) or (not a.revert and not after.applied):
+        if ((a.revert and not (after.off_ and after.log != 'on')) or
+                (not a.revert and not (after.applied and (after.log == 'on') == want_log))):
             raise Problem('internal error: the result did not check out')
         if not a.revert and st.clean:
             shutil.copyfile(exe, bakfile)

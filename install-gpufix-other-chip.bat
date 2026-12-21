@@ -3,7 +3,7 @@ setlocal
 rem ============================================================
 rem  War in the North - Launch Fix (graphics card selection)
 rem  Author:  Imyala
-rem  Version: 0.3 (test build)
+rem  Version: 0.3.3 (test build)
 rem  Home:    https://github.com/Imyala/LOTR-WITN-Legacy-Mod-Launch-Fix
 rem  Licensed under MIT. Copyright (c) 2026 Imyala.
 rem  Keep this header intact in forks and redistributions.
@@ -15,7 +15,7 @@ rem  install.
 rem  Written without goto labels and without ( ) blocks on purpose, so it
 rem  works whichever line endings the file arrives with.
 cd /d "%~dp0"
-title War in the North - Launch Fix 0.3 (test build) - other chip
+title War in the North - Launch Fix 0.3.3 (test build) - other chip
 
 set WITN_ERR=
 set PY=

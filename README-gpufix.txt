@@ -1,7 +1,7 @@
 ============================================================
  War in the North - Launch Fix (graphics card selection)
  Author:  Imyala
- Version: 0.3 (test build)
+ Version: 0.3.3 (test build)
  Home:    https://github.com/Imyala/LOTR-WITN-Legacy-Mod-Launch-Fix
  Licensed under MIT. Copyright (c) 2026 Imyala.
  Keep this header intact in forks and redistributions.
@@ -86,21 +86,25 @@ looks wrong, will not start or is no faster, run install-gpufix.bat again
 to go back to the built-in chip.  Either way, please say what happened.
 
 
-IF IT STILL CRASHES
--------------------
-Say so at
-    https://github.com/Imyala/LOTR-WITN-Legacy-Mod-Launch-Fix/issues
-and have these two things ready:
+IF IT STILL CRASHES - THE CRASH LOG
+----------------------------------
+The fix also gives the game a crash log.  There is nothing to switch on:
+the game starts it by itself each time you start the game, from Steam as
+usual.  If the game crashes, a file called
+    launch-fix-crash-log.txt
+appears in the game folder and opens by itself, saying what went wrong.
+You can close the BugSplat window - there is nothing to send from it.
 
-1. A DxDiag report: press Win+R, type  dxdiag , press Enter, wait for the
-   green bar, "Save All Information...".
-2. The newest folder from
-       %LOCALAPPDATA%\Temp\BugSplat\WitN-Steam-558552
-   (paste that line into the File Explorer address bar).  Copy it before
-   pressing Send in the crash window - the folder can be removed once the
-   report has gone.
-   Both files name your PC and your Windows user - send them privately, or
-   take them down again afterwards.
+Say what happened at
+    https://github.com/Imyala/LOTR-WITN-Legacy-Mod-Launch-Fix/issues
+and paste the text of the log.  The log holds no Windows user name, no PC
+name and no folder paths, so it is safe to post.
+
+The crash log only runs while the game runs, has no window, and ends when
+the game ends.  Nothing is added to Windows start-up.  It needs
+witn_crashlog.bat and witn_crashlog.py to stay in the game folder (you
+never run them yourself).  uninstall-gpufix.bat takes it out again, and
+"python witn_gpufix.py --no-crash-log" installs the fix without it.
 
 
 Unofficial fan mod.  Not affiliated with or endorsed by the game's
