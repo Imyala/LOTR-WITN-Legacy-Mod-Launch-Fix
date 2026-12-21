@@ -1,0 +1,32 @@
+============================================================
+ War in the North - Mods by Imyala
+ Licensed under MIT. Copyright (c) 2026 Imyala.
+ Keep this header intact in forks and redistributions.
+============================================================
+
+Made by Imyala.  MIT licence - the full text is in LICENSE.
+
+Fork it, improve it, ship it in your mod pack - just keep my name in the
+credits and link back to the original and/or my GitHub page
+(https://github.com/Imyala). If you release a modified version, say what you
+changed so people know which parts are yours and which are mine.
+
+
+THE MODS
+--------
+Widescreen Mod - ultrawide resolutions, HUD and camera fixes, local split
+screen
+    https://github.com/Imyala/LOTR-WITN-Legacy-Mod-Widescreen-Splitscreen
+
+Launch Fix - stops the crash at start-up on PCs with two graphics chips
+    https://github.com/Imyala/LOTR-WITN-Legacy-Mod-Launch-Fix
+
+Bring Your Own Hero - online co-op with your own character
+Text Chat Mod - turns on the game's built-in text chat
+Save Keys - save on demand
+Co-op Hero Sync - carries your own hero in and out of a friend's co-op game
+
+All of them are for The Lord of the Rings: War in the North - Legacy Edition
+on Steam.  They patch your own installed copy of the game; no game files are
+included.  They are unofficial fan mods and are not affiliated with or
+endorsed by the game's developers or publishers.
